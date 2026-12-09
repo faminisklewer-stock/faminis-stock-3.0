@@ -101,6 +101,26 @@ test.describe('master desktop shell', () => {
     await expect(page.getByText(/Seluruh riwayat transfer, termasuk data lama/)).toBeVisible()
   })
 
+  test('keeps focus while entering transfer correction details', async ({ page }) => {
+    await page.locator('.sidebar').getByRole('button', { name: 'Laporan Transfer' }).click()
+    const editButtons = page.getByRole('button', { name: /Edit transfer/ })
+    if (await editButtons.count() === 0) test.skip(true, 'A completed transfer is required for this interaction test.')
+    await editButtons.first().click()
+
+    const shippedQuantity = page.locator('.transfer-edit-line input[type="number"]').first()
+    await shippedQuantity.fill('')
+    await shippedQuantity.pressSequentially('123')
+    await expect(shippedQuantity).toHaveValue('123')
+    await expect(shippedQuantity).toBeFocused()
+
+    const discrepancyReason = page.locator('.transfer-edit-line input[placeholder="Wajib jika jumlah berbeda"]').first()
+    await discrepancyReason.fill('')
+    await discrepancyReason.pressSequentially('Koreksi')
+    await expect(discrepancyReason).toHaveValue('Koreksi')
+    await expect(discrepancyReason).toBeFocused()
+    await page.getByRole('button', { name: 'Batal' }).click()
+  })
+
   test('shows all sale types in the master cart', async ({ page }) => {
     await page.locator('.sidebar').getByRole('button', { name: 'Kasir' }).click()
     await expect(page.getByRole('heading', { name: 'New sale' })).toBeVisible()

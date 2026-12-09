@@ -2224,6 +2224,7 @@ function TransferReportView({ profile }: { profile: Profile }) {
   const editDialogRef = useRef<HTMLFormElement | null>(null)
   const editTriggerRef = useRef<HTMLButtonElement | null>(null)
   const client = supabase
+  const editingTransferId = editing?.transfer.id ?? null
 
   const loadReport = useCallback(async () => {
     if (!client || profile.role !== 'MASTER') {
@@ -2296,20 +2297,26 @@ function TransferReportView({ profile }: { profile: Profile }) {
   }, [saving])
 
   useEffect(() => {
-    if (!editing) return
+    if (!editingTransferId) return
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     const focusFrame = window.requestAnimationFrame(() => editDialogRef.current?.querySelector<HTMLElement>('select, input, textarea, button')?.focus())
+    return () => {
+      window.cancelAnimationFrame(focusFrame)
+      document.body.style.overflow = previousOverflow
+    }
+  }, [editingTransferId])
+
+  useEffect(() => {
+    if (!editingTransferId) return
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !saving) closeEditor()
     }
     document.addEventListener('keydown', closeOnEscape)
     return () => {
-      window.cancelAnimationFrame(focusFrame)
-      document.body.style.overflow = previousOverflow
       document.removeEventListener('keydown', closeOnEscape)
     }
-  }, [closeEditor, editing, saving])
+  }, [closeEditor, editingTransferId, saving])
 
   const locationName = (id: string) => locations.find((location) => location.id === id)?.name ?? 'Lokasi tidak ditemukan'
   const productById = new Map(products.map((product) => [product.id, product]))
