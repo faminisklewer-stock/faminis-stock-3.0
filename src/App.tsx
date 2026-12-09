@@ -62,6 +62,7 @@ const masterNavItems: Array<{ label: string; icon: typeof LayoutDashboard; badge
   { label: 'Stok Awal', icon: PackagePlus },
   { label: 'Adjustment', icon: ClipboardPenLine },
   { label: 'Transfer', icon: Truck },
+  { label: 'Laporan Transfer', icon: ArrowDownToLine },
   { label: 'Pembelian', icon: ClipboardList },
   { label: 'Laporan', icon: Grid2X2 },
   { label: 'Lokasi', icon: MapPin },
@@ -1387,7 +1388,7 @@ function Dashboard({ profile, onLogout }: { profile: Profile; onLogout: () => vo
         {transferAlert && <div className="transfer-alert" role="status"><div><strong>{transferAlert.title}</strong><p>{transferAlert.message}</p></div><button type="button" onClick={() => { setActive('Transfer'); setTransferAlert(null) }}>Buka transfer</button><button className="transfer-alert-close" type="button" aria-label="Tutup notifikasi transfer" onClick={() => setTransferAlert(null)}>×</button></div>}
         <header className="topbar"><div className="breadcrumb"><span>Ruang kerja</span><b>/</b><strong>{active}</strong></div><div className="top-actions"><div className="connection"><Wifi size={15} /><span>Online</span></div><button className="icon-button notification" aria-label="Notifikasi"><Bell size={19} /><i></i></button></div></header>
         <div className="page-content">
-          {active === 'Kasir' ? <PosView profile={profile} locations={dashboard.locations} /> : active === 'Produk' ? <ProductsView profile={profile} /> : active === 'Kategori' ? <MasterCategoriesView /> : active === 'Stok' ? <StockView profile={profile} locations={dashboard.locations} /> : active === 'Stok Awal' ? <MasterOpeningStocksView /> : active === 'Adjustment' ? <MasterAdjustmentsView profile={profile} /> : active === 'Transfer' ? <TransfersView profile={profile} locations={dashboard.locations} /> : active === 'Laporan' ? <ReportsView data={dashboard} profile={profile} onDownloadCsv={(filter, snapshot) => downloadCsvReport('all', filter, snapshot)} onDownloadPdf={(filter, snapshot) => downloadPdfReport('all', filter, snapshot)} /> : active === 'Pembelian' ? <PurchasesView profile={profile} locations={dashboard.locations} /> : active === 'Lokasi' ? <MasterLocationsView onLocationRenamed={(locationId, name) => setDashboard((current) => ({ ...current, locations: current.locations.map((item) => item.id === locationId ? { ...item, name } : item) }))} /> : active === 'Audit Log' ? <MasterAuditLogsView /> : active === 'Pelanggan' ? <CustomersView profile={profile} /> : active === 'Akses tim' ? <TeamAccessView profile={profile} locations={dashboard.locations} /> : active === 'Pengaturan' ? <SettingsView profile={profile} /> : <>
+          {active === 'Kasir' ? <PosView profile={profile} locations={dashboard.locations} /> : active === 'Produk' ? <ProductsView profile={profile} /> : active === 'Kategori' ? <MasterCategoriesView /> : active === 'Stok' ? <StockView profile={profile} locations={dashboard.locations} /> : active === 'Stok Awal' ? <MasterOpeningStocksView /> : active === 'Adjustment' ? <MasterAdjustmentsView profile={profile} /> : active === 'Transfer' ? <TransfersView profile={profile} locations={dashboard.locations} /> : active === 'Laporan Transfer' && isMasterUser ? <TransferReportView profile={profile} /> : active === 'Laporan' ? <ReportsView data={dashboard} profile={profile} onDownloadCsv={(filter, snapshot) => downloadCsvReport('all', filter, snapshot)} onDownloadPdf={(filter, snapshot) => downloadPdfReport('all', filter, snapshot)} /> : active === 'Pembelian' ? <PurchasesView profile={profile} locations={dashboard.locations} /> : active === 'Lokasi' ? <MasterLocationsView onLocationRenamed={(locationId, name) => setDashboard((current) => ({ ...current, locations: current.locations.map((item) => item.id === locationId ? { ...item, name } : item) }))} /> : active === 'Audit Log' ? <MasterAuditLogsView /> : active === 'Pelanggan' ? <CustomersView profile={profile} /> : active === 'Akses tim' ? <TeamAccessView profile={profile} locations={dashboard.locations} /> : active === 'Pengaturan' ? <SettingsView profile={profile} /> : <>
           <section className="page-heading"><div><p className="eyebrow">{new Date().toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}</p><h1>{pageTitle}</h1><p className="subtitle">Berikut kondisi usaha Anda hari ini.</p></div><div className="heading-actions"><button className="button button-secondary" onClick={() => downloadCsvReport('all')}><ArrowDownToLine size={16} /> Unduh CSV</button><button className="button button-secondary" onClick={() => downloadPdfReport('all')}><ArrowDownToLine size={16} /> Cetak PDF</button><button className="button button-primary" onClick={() => setActive('Kasir')}><Plus size={17} /> Buat transaksi</button></div></section>
           <section className="filter-bar"><div className="filter-search"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari produk atau transaksi..." /></div><div className="filter-divider"></div><label className="select-wrap"><span>Lokasi</span><select value={location} onChange={(event) => setLocation(event.target.value)}>{overviewLocations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>{summaryPeriodControl}<span className="date-chip">{summaryRangeLabel}</span></section>
           {dashboardState === 'error' && <div className="data-error">Data dashboard tidak dapat dimuat dari Supabase. Periksa policy RLS dan coba refresh.</div>}
@@ -2187,6 +2188,343 @@ function TransfersView({ profile, locations }: { profile: Profile; locations: Lo
 
 function AccessRestricted({ title, message }: { title: string; message: string }) {
   return <section className="module-page"><div className="module-heading"><div><p className="eyebrow">ACCESS CONTROL</p><h1>{title}</h1><p className="subtitle">{message}</p></div></div></section>
+}
+
+type EditableTransferLine = {
+  key: string
+  product_id: string
+  shipped_quantity: string
+  received_quantity: string
+  discrepancy_reason: string
+}
+
+type TransferReportRecord = TransferRecord & { edited_at: string | null }
+
+function TransferReportView({ profile }: { profile: Profile }) {
+  const [transfers, setTransfers] = useState<TransferReportRecord[]>([])
+  const [items, setItems] = useState<TransferItemRecord[]>([])
+  const [products, setProducts] = useState<ProductRecord[]>([])
+  const [locations, setLocations] = useState<LocationOption[]>([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [search, setSearch] = useState('')
+  const [locationId, setLocationId] = useState('all')
+  const [status, setStatus] = useState('all')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
+  const [editing, setEditing] = useState<{
+    transfer: TransferReportRecord
+    lines: EditableTransferLine[]
+    notes: string
+    correctionNote: string
+  } | null>(null)
+  const editDialogRef = useRef<HTMLFormElement | null>(null)
+  const editTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const client = supabase
+
+  const loadReport = useCallback(async () => {
+    if (!client || profile.role !== 'MASTER') {
+      setLoading(false)
+      setLoadError('Laporan transfer hanya tersedia untuk MASTER.')
+      return
+    }
+    setLoading(true)
+    setLoadError('')
+    try {
+      const [transferResult, itemResult, productResult, locationResult] = await Promise.all([
+        fetchAllPages((from, to) => client.from('stock_transfers')
+          .select('id, source_location_id, destination_location_id, status, notes, created_at, requested_by, edited_at')
+          .order('created_at', { ascending: false })
+          .order('id')
+          .range(from, to)),
+        fetchAllPages((from, to) => client.from('stock_transfer_items')
+          .select('id, transfer_id, product_id, shipped_quantity, received_quantity, discrepancy_reason')
+          .order('transfer_id')
+          .order('id')
+          .range(from, to)),
+        fetchAllPages((from, to) => client.from('products')
+          .select('id, sku, name, unit, variant, active, category_id')
+          .order('name')
+          .order('id')
+          .range(from, to)),
+        fetchAllPages((from, to) => client.from('locations')
+          .select('id, name, kind')
+          .order('name')
+          .order('id')
+          .range(from, to)),
+      ])
+      const failedResult = [transferResult, itemResult, productResult, locationResult].find((result) => result.error)
+      if (failedResult?.error) throw new Error(failedResult.error.message)
+      setTransfers((transferResult.data ?? []) as TransferReportRecord[])
+      setItems((itemResult.data ?? []) as TransferItemRecord[])
+      setProducts((productResult.data ?? []) as ProductRecord[])
+      setLocations((locationResult.data ?? []) as LocationOption[])
+    } catch (loadFailure) {
+      setTransfers([])
+      setItems([])
+      setLoadError(`Laporan transfer gagal dimuat: ${loadFailure instanceof Error ? loadFailure.message : 'koneksi gagal.'}`)
+    } finally {
+      setLoading(false)
+    }
+  }, [client, profile.role])
+
+  useEffect(() => {
+    const initialLoad = window.setTimeout(() => { void loadReport() }, 0)
+    window.addEventListener('faminis:data-changed', loadReport)
+    return () => {
+      window.clearTimeout(initialLoad)
+      window.removeEventListener('faminis:data-changed', loadReport)
+    }
+  }, [loadReport])
+
+  useEffect(() => {
+    if (!client || profile.role !== 'MASTER') return
+    const channel = client.channel('master-transfer-report')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_transfers' }, () => { void loadReport() })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_transfer_items' }, () => { void loadReport() })
+      .subscribe()
+    return () => { void client.removeChannel(channel) }
+  }, [client, loadReport, profile.role])
+
+  const closeEditor = useCallback(() => {
+    if (saving) return
+    setEditing(null)
+    window.requestAnimationFrame(() => editTriggerRef.current?.focus())
+  }, [saving])
+
+  useEffect(() => {
+    if (!editing) return
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const focusFrame = window.requestAnimationFrame(() => editDialogRef.current?.querySelector<HTMLElement>('select, input, textarea, button')?.focus())
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !saving) closeEditor()
+    }
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      window.cancelAnimationFrame(focusFrame)
+      document.body.style.overflow = previousOverflow
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [closeEditor, editing, saving])
+
+  const locationName = (id: string) => locations.find((location) => location.id === id)?.name ?? 'Lokasi tidak ditemukan'
+  const productById = new Map(products.map((product) => [product.id, product]))
+  const itemsByTransfer = new Map<string, TransferItemRecord[]>()
+  for (const item of items) {
+    const transferItems = itemsByTransfer.get(item.transfer_id) ?? []
+    transferItems.push(item)
+    itemsByTransfer.set(item.transfer_id, transferItems)
+  }
+  const normalizedSearch = search.trim().toLocaleLowerCase('id-ID')
+  const fromTime = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : null
+  const toTime = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : null
+  const visibleTransfers = transfers.filter((transfer) => {
+    const transferItems = itemsByTransfer.get(transfer.id) ?? []
+    const transferLocationIds = [transfer.source_location_id, transfer.destination_location_id]
+    const matchesLocation = locationId === 'all' || transferLocationIds.includes(locationId)
+    const matchesStatus = status === 'all' || transfer.status === status
+    const transferTime = new Date(transfer.created_at).getTime()
+    const matchesDate = (fromTime === null || transferTime >= fromTime) && (toTime === null || transferTime <= toTime)
+    const searchText = [
+      transfer.id,
+      transfer.status,
+      transfer.notes ?? '',
+      ...transferLocationIds.map(locationName),
+      ...transferItems.flatMap((item) => [productById.get(item.product_id)?.name ?? '', productById.get(item.product_id)?.sku ?? '']),
+    ].join(' ').toLocaleLowerCase('id-ID')
+    return matchesLocation && matchesStatus && matchesDate && (!normalizedSearch || searchText.includes(normalizedSearch))
+  })
+
+  function startEdit(transfer: TransferReportRecord, trigger: HTMLButtonElement) {
+    const transferItems = itemsByTransfer.get(transfer.id) ?? []
+    if (!transferItems.length) {
+      setError('Detail item transfer tidak tersedia, transfer ini belum dapat dikoreksi.')
+      return
+    }
+    editTriggerRef.current = trigger
+    setError('')
+    setMessage('')
+    setEditing({
+      transfer,
+      lines: transferItems.map((item) => ({
+        key: item.id,
+        product_id: item.product_id,
+        shipped_quantity: String(item.shipped_quantity),
+        received_quantity: String(item.received_quantity ?? item.shipped_quantity),
+        discrepancy_reason: item.discrepancy_reason ?? '',
+      })),
+      notes: transfer.notes ?? '',
+      correctionNote: '',
+    })
+  }
+
+  function updateLine(key: string, field: keyof Omit<EditableTransferLine, 'key'>, value: string) {
+    setEditing((current) => current
+      ? { ...current, lines: current.lines.map((line) => line.key === key ? { ...line, [field]: value } : line) }
+      : current)
+  }
+
+  function addLine() {
+    const availableProduct = products.find((product) => product.active && !editing?.lines.some((line) => line.product_id === product.id))
+    if (!availableProduct) {
+      setError('Tidak ada produk aktif lain yang dapat ditambahkan.')
+      return
+    }
+    setError('')
+    setEditing((current) => current ? {
+      ...current,
+      lines: [...current.lines, { key: crypto.randomUUID(), product_id: availableProduct.id, shipped_quantity: '1', received_quantity: '1', discrepancy_reason: '' }],
+    } : current)
+  }
+
+  function trapEditorFocus(event: ReactKeyboardEvent<HTMLFormElement>) {
+    if (event.key !== 'Tab') return
+    const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])'))
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    if (!first || !last) return
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+
+  async function saveEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!client || !editing || profile.role !== 'MASTER') return
+    if (!editing.correctionNote.trim()) {
+      setError('Alasan koreksi wajib diisi untuk audit.')
+      return
+    }
+    if (!editing.lines.length) {
+      setError('Transfer selesai harus memiliki setidaknya satu item.')
+      return
+    }
+    const normalizedItems = editing.lines.map((line) => ({
+      product_id: line.product_id,
+      shipped_quantity: Number(line.shipped_quantity),
+      received_quantity: Number(line.received_quantity),
+      discrepancy_reason: line.discrepancy_reason.trim() || null,
+    }))
+    if (normalizedItems.some((item) => !item.product_id
+      || !Number.isInteger(item.shipped_quantity)
+      || item.shipped_quantity <= 0
+      || !Number.isInteger(item.received_quantity)
+      || item.received_quantity < 0
+      || item.received_quantity > item.shipped_quantity)) {
+      setError('Pastikan jumlah kirim lebih dari 0 dan jumlah terima berada di antara 0 sampai jumlah kirim.')
+      return
+    }
+    if (new Set(normalizedItems.map((item) => item.product_id)).size !== normalizedItems.length) {
+      setError('Produk yang sama tidak boleh dimasukkan lebih dari satu kali.')
+      return
+    }
+    if (normalizedItems.some((item) => item.received_quantity < item.shipped_quantity && !item.discrepancy_reason)) {
+      setError('Alasan selisih wajib diisi jika jumlah diterima lebih sedikit dari jumlah kirim.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    let saveError = ''
+    try {
+      const { error: rpcError } = await client.rpc('edit_completed_transfer', {
+        p_transfer_id: editing.transfer.id,
+        p_expected_edited_at: editing.transfer.edited_at,
+        p_items: normalizedItems,
+        p_notes: editing.notes.trim() || null,
+        p_correction_note: editing.correctionNote.trim(),
+      })
+      saveError = rpcError?.message ?? ''
+    } catch (failure) {
+      saveError = failure instanceof Error ? failure.message : 'Koneksi gagal saat menyimpan koreksi.'
+    } finally {
+      setSaving(false)
+    }
+    if (saveError) {
+      const messages: Record<string, string> = {
+        PERMISSION_DENIED: 'Hanya akun MASTER yang dapat mengoreksi transfer selesai.',
+        TRANSFER_NOT_FOUND: 'Transfer tidak ditemukan.',
+        TRANSFER_NOT_COMPLETED: 'Hanya transfer berstatus COMPLETED yang dapat dikoreksi.',
+        TRANSFER_CHANGED: 'Transfer telah diubah oleh pengguna lain. Muat ulang data sebelum mencoba lagi.',
+        INVALID_TRANSFER_ITEM: 'Item transfer tidak valid.',
+        DUPLICATE_PRODUCT: 'Produk yang sama tidak boleh dimasukkan lebih dari satu kali.',
+        PRODUCT_NOT_FOUND: 'Produk yang dipilih tidak lagi tersedia.',
+        DISCREPANCY_REASON_REQUIRED: 'Alasan selisih wajib diisi jika jumlah diterima lebih sedikit dari jumlah kirim.',
+        INSUFFICIENT_STOCK: 'Koreksi ini akan membuat stok tersedia kurang dari jumlah yang sudah dicadangkan atau dipakai.',
+        STOCK_QUANTITY_OVERFLOW: 'Jumlah stok setelah koreksi melewati batas yang diizinkan.',
+      }
+      setError(messages[saveError] ?? saveError)
+      if (saveError === 'TRANSFER_CHANGED') void loadReport()
+      return
+    }
+    setEditing(null)
+    setMessage('Koreksi transfer tersimpan. Perubahan stok dan riwayat audit telah dicatat.')
+    await loadReport()
+    window.dispatchEvent(new Event('faminis:data-changed'))
+  }
+
+  if (profile.role !== 'MASTER') return <AccessRestricted title="Akses dibatasi" message="Laporan dan koreksi transfer hanya tersedia untuk MASTER." />
+
+  return <section className="module-page transfer-report-page">
+    <div className="module-heading"><div><p className="eyebrow">RIWAYAT INVENTARIS</p><h1>Laporan Transfer</h1><p className="subtitle">Seluruh riwayat transfer, termasuk data lama. Koreksi transfer selesai akan menyesuaikan stok dan mencatat alasan.</p></div></div>
+    <div className="transfer-report-filters" aria-label="Filter laporan transfer">
+      <label>Cari transfer, lokasi, atau produk<input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="ID, catatan, nama produk..." /></label>
+      <label>Lokasi<select value={locationId} onChange={(event) => setLocationId(event.target.value)}><option value="all">Semua lokasi</option>{locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}</select></label>
+      <label>Status<select value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">Semua status</option>{['DRAFT', 'REQUESTED', 'APPROVED', 'SHIPPED', 'RECEIVED', 'COMPLETED', 'REJECTED', 'CANCELLED'].map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
+      <label>Dari tanggal<input type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label>
+      <label>Sampai tanggal<input type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label>
+    </div>
+    {error && <div className="data-error" role="alert">{error}</div>}
+    {message && <div className="form-success operation-message" role="status">{message}</div>}
+    {loadError && <div className="data-error" role="alert">{loadError} <button className="text-button" type="button" onClick={() => void loadReport()}>Coba lagi</button></div>}
+    <div className="panel table-panel">
+      <div className="panel-heading"><div><h2>Riwayat transfer</h2><p>{loading ? 'Memuat semua data transfer...' : `${visibleTransfers.length} dari ${transfers.length} transfer`}</p></div><button className="button button-secondary" type="button" onClick={() => void loadReport()} disabled={loading}>Muat ulang</button></div>
+      {loading ? <div className="empty-state" role="status">Memuat riwayat transfer lama dan terbaru...</div> : !loadError && <div className="table-wrap">
+        <table className="transfer-report-table"><thead><tr><th>Transfer</th><th>Rute</th><th>Produk dan jumlah</th><th>Status</th><th>Tanggal</th><th>Aksi</th></tr></thead>
+          <tbody>{visibleTransfers.map((transfer) => {
+            const transferItems = itemsByTransfer.get(transfer.id) ?? []
+            return <tr key={transfer.id}>
+              <td><strong>{transfer.id.replace(/-/g, '').slice(0, 8).toUpperCase()}</strong>{transfer.notes && <small className="table-subline">{transfer.notes}</small>}</td>
+              <td>{locationName(transfer.source_location_id)}<span className="transfer-route-separator">ke</span>{locationName(transfer.destination_location_id)}</td>
+              <td>{transferItems.length ? <div className="transfer-report-lines">{transferItems.map((item) => {
+                const product = productById.get(item.product_id)
+                return <div key={item.id}><strong>{product?.name ?? 'Produk tidak ditemukan'}</strong><span>{item.shipped_quantity} {product?.unit ?? 'unit'} dikirim, {item.received_quantity ?? item.shipped_quantity} diterima</span></div>
+              })}</div> : <span className="muted-text">Detail produk tidak tersedia</span>}</td>
+              <td><span className={`transfer-badge ${transfer.status.toLowerCase()}`}>{transfer.status}</span></td>
+              <td>{new Date(transfer.created_at).toLocaleString('id-ID')}</td>
+              <td>{transfer.status === 'COMPLETED' ? <button className="text-button" type="button" aria-label={`Edit transfer ${transfer.id.slice(0, 8)}`} disabled={saving} onClick={(event) => startEdit(transfer, event.currentTarget)}>Edit</button> : <span className="muted-text">Tidak tersedia</span>}</td>
+            </tr>
+          })}</tbody>
+        </table>
+        {!visibleTransfers.length && <div className="empty-state">Tidak ada transfer yang cocok dengan filter. Kosongkan filter untuk melihat seluruh riwayat.</div>}
+      </div>}
+    </div>
+    {editing && <div className="operation-dialog transfer-edit-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeEditor() }}>
+      <form className="panel operation-form transfer-edit-dialog" ref={editDialogRef} role="dialog" aria-modal="true" aria-labelledby="transfer-edit-title" onSubmit={(event) => void saveEdit(event)} onKeyDown={trapEditorFocus}>
+        <div className="panel-heading"><div><h2 id="transfer-edit-title">Koreksi transfer selesai</h2><p>{locationName(editing.transfer.source_location_id)} ke {locationName(editing.transfer.destination_location_id)} · {editing.transfer.id.slice(0, 8).toUpperCase()}</p></div><button className="more-button" type="button" aria-label="Tutup koreksi" disabled={saving} onClick={closeEditor}>×</button></div>
+        <p className="transfer-edit-warning">Perubahan jumlah akan menyesuaikan saldo stok di kedua lokasi. Lokasi dan tanggal transfer tetap.</p>
+        <div className="transfer-edit-lines">{editing.lines.map((line) => <div className="transfer-edit-line" key={line.key}>
+          <label>Produk<select value={line.product_id} onChange={(event) => updateLine(line.key, 'product_id', event.target.value)}>{products.filter((product) => product.active || product.id === line.product_id).map((product) => <option key={product.id} value={product.id}>{product.sku} - {product.name}</option>)}</select></label>
+          <label>Dikirim<input type="number" min="1" step="1" value={line.shipped_quantity} onChange={(event) => updateLine(line.key, 'shipped_quantity', event.target.value)} /></label>
+          <label>Diterima<input type="number" min="0" step="1" value={line.received_quantity} onChange={(event) => updateLine(line.key, 'received_quantity', event.target.value)} /></label>
+          <label>Alasan selisih<input value={line.discrepancy_reason} onChange={(event) => updateLine(line.key, 'discrepancy_reason', event.target.value)} placeholder="Wajib jika jumlah berbeda" /></label>
+          <button className="text-button danger" type="button" aria-label={`Hapus ${productById.get(line.product_id)?.name ?? 'item'}`} disabled={saving || editing.lines.length <= 1} onClick={() => setEditing((current) => current ? { ...current, lines: current.lines.filter((entry) => entry.key !== line.key) } : current)}>Hapus item</button>
+        </div>)}</div>
+        <button className="text-button" type="button" disabled={saving} onClick={addLine}>Tambah produk</button>
+        <label>Catatan transfer<textarea value={editing.notes} onChange={(event) => setEditing((current) => current ? { ...current, notes: event.target.value } : current)} /></label>
+        <label>Alasan koreksi (wajib)<textarea required value={editing.correctionNote} onChange={(event) => setEditing((current) => current ? { ...current, correctionNote: event.target.value } : current)} placeholder="Jelaskan kesalahan yang dikoreksi" /></label>
+        {error && <div className="data-error" role="alert">{error}</div>}
+        <div className="transfer-edit-actions"><button className="button button-secondary" type="button" disabled={saving} onClick={closeEditor}>Batal</button><button className="button button-primary" type="submit" disabled={saving}>{saving ? 'Menyimpan...' : 'Simpan koreksi'}</button></div>
+      </form>
+    </div>}
+  </section>
 }
 
 function ReportsView({ data, profile, onDownloadCsv, onDownloadPdf }: { data: DashboardData; profile: Profile; onDownloadCsv: (exportFilter: ReportExportFilter, salesSnapshot: ReportSalesSnapshot) => void; onDownloadPdf: (exportFilter: ReportExportFilter, salesSnapshot: ReportSalesSnapshot) => void }) {

@@ -1335,3 +1335,46 @@ select:focus-visible { outline: 3px solid var(--yellow-deep); outline-offset: 2p
   .sale-edit-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sale-edit-actions .button { width: 100%; }
 }
+
+.transfer-report-filters { display: grid; grid-template-columns: minmax(190px, 1.6fr) repeat(4, minmax(125px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.transfer-report-filters label { display: grid; min-width: 0; gap: 6px; color: var(--retro-ink); font-size: 11px; font-weight: 700; }
+.transfer-report-filters input, .transfer-report-filters select { width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; border: var(--retro-line); border-radius: 0; background: var(--retro-white); color: var(--retro-ink); font-size: 12px; }
+.transfer-report-table { min-width: 820px !important; }
+.transfer-report-table td:nth-child(2) { display: table-cell !important; white-space: normal; }
+.transfer-route-separator { display: block; margin: 3px 0; color: #59615c; font-size: 10px; }
+.transfer-report-lines { display: grid; gap: 7px; min-width: 180px; }
+.transfer-report-lines > div { display: grid; gap: 2px; }
+.transfer-report-lines span { color: #4b554f; font-size: 10px; }
+.transfer-report-page .button, .transfer-report-table .text-button, .transfer-edit-dialog > .text-button { min-height: 44px; }
+.transfer-report-table .text-button { min-width: 52px; }
+.transfer-edit-backdrop { z-index: 60; }
+.operation-dialog .transfer-edit-dialog { width: min(1120px, calc(100vw - 32px)); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow: auto; overflow-x: hidden; overscroll-behavior: contain; align-content: start; color: var(--retro-ink); }
+.transfer-edit-dialog > .panel-heading { position: sticky; z-index: 2; top: -22px; align-items: center; margin: -22px -22px 0; padding: 16px 22px 12px; border-bottom: var(--retro-line); background: var(--retro-white); }
+.transfer-edit-dialog > .panel-heading h2, .transfer-edit-dialog > .panel-heading p { margin: 0; }
+.transfer-edit-warning { margin: 0; padding: 10px 12px; border: var(--retro-line); background: var(--retro-yellow); color: var(--retro-ink); font-size: 12px; font-weight: 700; }
+.transfer-edit-lines { display: grid; gap: 10px; }
+.transfer-edit-line { display: grid; grid-template-columns: minmax(190px, 1.6fr) repeat(2, minmax(90px, .55fr)) minmax(150px, 1fr) auto; align-items: end; gap: 10px; padding: 12px; border: var(--retro-line); background: var(--retro-white); }
+.transfer-edit-line label { min-width: 0; }
+.transfer-edit-line input, .transfer-edit-line select { width: 100%; min-width: 0; }
+.transfer-edit-line .text-button { min-height: 44px; margin: 0; }
+.transfer-edit-dialog > label { display: grid; gap: 6px; }
+.transfer-edit-dialog textarea { min-height: 72px; }
+.transfer-edit-actions { position: sticky; bottom: -22px; display: flex; justify-content: flex-end; gap: 10px; margin: 0 -22px -22px; padding: 12px 22px 16px; border-top: var(--retro-line); background: var(--retro-white); }
+
+@media (max-width: 900px) {
+  .transfer-report-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .transfer-report-filters label:first-child { grid-column: 1 / -1; }
+  .transfer-edit-line { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .transfer-edit-line label:first-child, .transfer-edit-line label:nth-child(4), .transfer-edit-line .text-button { grid-column: 1 / -1; }
+}
+
+@media (max-width: 780px) {
+  .transfer-report-filters { grid-template-columns: 1fr; gap: 10px; }
+  .transfer-report-filters label:first-child { grid-column: auto; }
+  .transfer-report-table { min-width: 780px !important; }
+  .transfer-edit-backdrop { place-items: center; padding: max(4px, env(safe-area-inset-top)) 4px max(4px, env(safe-area-inset-bottom)); }
+  .operation-dialog .transfer-edit-dialog { width: calc(100vw - 8px); max-height: calc(100vh - 8px); max-height: calc(100dvh - max(8px, env(safe-area-inset-top) + env(safe-area-inset-bottom))); padding: 16px; gap: 12px; }
+  .transfer-edit-dialog > .panel-heading { top: -16px; margin: -16px -16px 0; padding: 12px 16px; }
+  .transfer-edit-line { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; padding: 10px; }
+  .transfer-edit-actions { bottom: -16px; margin: 0 -16px -16px; padding: 10px 16px max(12px, env(safe-area-inset-bottom)); }
+}

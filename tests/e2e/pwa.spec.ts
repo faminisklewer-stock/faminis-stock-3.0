@@ -12,6 +12,7 @@ test.describe('operational PWA flows', () => {
 
   test('switches between the mobile navigation modules', async ({ page }) => {
     const mobileNav = page.getByRole('navigation', { name: 'Navigasi utama mobile' })
+    await expect(mobileNav.getByRole('button', { name: 'Laporan Transfer' })).toHaveCount(0)
     await mobileNav.getByRole('button', { name: 'Kasir' }).click()
     await expect(page.getByRole('heading', { name: 'New sale' })).toBeVisible()
     await mobileNav.getByRole('button', { name: 'Transfer' }).click()
@@ -95,6 +96,9 @@ test.describe('master desktop shell', () => {
     await expect(page.getByRole('heading', { name: 'Produk' })).toBeVisible()
     await page.locator('.sidebar').getByRole('button', { name: 'Laporan' }).click()
     await expect(page.getByRole('heading', { name: 'Sales report' })).toBeVisible()
+    await page.locator('.sidebar').getByRole('button', { name: 'Laporan Transfer' }).click()
+    await expect(page.getByRole('heading', { name: 'Laporan Transfer' })).toBeVisible()
+    await expect(page.getByText(/Seluruh riwayat transfer, termasuk data lama/)).toBeVisible()
   })
 
   test('shows all sale types in the master cart', async ({ page }) => {
