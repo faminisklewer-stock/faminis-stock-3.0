@@ -1,4 +1,4 @@
-const CACHE_NAME = 'faminis-static-v6'
+const CACHE_NAME = 'faminis-static-v7'
 const APP_SHELL = ['/', '/manifest.json']
 
 self.addEventListener('install', (event) => {
@@ -34,8 +34,8 @@ self.addEventListener('push', (event) => {
   const payload = event.data?.json() ?? { title: 'Faminis', body: 'Ada pembaruan operasional.' }
   event.waitUntil(self.registration.showNotification(payload.title, {
     body: payload.body,
-    icon: '/icons/faminis-192.svg',
-    badge: '/icons/faminis-192.svg',
+    icon: '/icons/faminis-192.png',
+    badge: '/icons/faminis-192.png',
     data: { url: payload.url ?? '/' },
     tag: `faminis-${payload.transfer_id ?? 'update'}`,
   }))
