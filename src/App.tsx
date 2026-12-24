@@ -61,6 +61,7 @@ import { fetchPurchaseLines, lineNominal } from './lib/purchases'
 import type { PurchaseLine } from './lib/purchases'
 import type { MarketplaceRecord } from './lib/marketplaces'
 import { FormDialog } from './components/Dialog'
+import { ProductPicker } from './components/ProductPicker'
 import { downloadReportCsv, downloadReportPdf, reportFileStem } from './lib/reportExport'
 import type { ReportDocument, ReportSection, ReportStat as ReportStatData } from './lib/reportExport'
 import { MasterAdjustmentsView, MasterAuditLogsView, MasterCategoriesView, MasterLocationsView, MasterOpeningStocksView } from './components/MasterAdminViews'
@@ -499,6 +500,7 @@ function Dashboard({ profile, onLogout }: { profile: Profile; onLogout: () => vo
     async function loadDashboard() {
       setDashboardState('loading')
       const columns = await saleColumns()
+      const transfersRequest = Promise.resolve(client.from('stock_transfers').select('id, source_location_id, destination_location_id, status, notes, created_at, requested_by').order('created_at', { ascending: false }).limit(100))
       const [
         transactionsResult,
         transactionItemsResult,
@@ -519,8 +521,9 @@ function Dashboard({ profile, onLogout }: { profile: Profile; onLogout: () => vo
         client.rpc('get_stock_report'),
         client.from('stock_movements').select('id, movement_type, quantity, location_id, created_at').order('created_at', { ascending: false }).limit(8),
         client.from('locations').select('id, name, kind').eq('active', true).order('name'),
-        client.from('stock_transfers').select('id, source_location_id, destination_location_id, status, notes, created_at, requested_by').order('created_at', { ascending: false }).limit(100),
-        client.from('stock_transfer_items').select('id, transfer_id, product_id, shipped_quantity, received_quantity, discrepancy_reason'),
+        transfersRequest,
+        // Only the lines of those transfers: asking for the whole table stops at the API row limit.
+        transfersRequest.then(({ data }) => client.from('stock_transfer_items').select('id, transfer_id, product_id, shipped_quantity, received_quantity, discrepancy_reason').in('transfer_id', (data ?? []).map((transfer) => transfer.id))),
         client.from('purchase_receipts').select('id, supplier_name, location_id, received_at, created_by').order('received_at', { ascending: false }).limit(100),
         client.from('purchase_receipt_items').select('id, receipt_id, product_id, quantity, purchase_cost'),
         client.from('settings').select('value').eq('key', 'low_stock_threshold').maybeSingle(),
@@ -1519,7 +1522,7 @@ function TransfersView({ profile, locations }: { profile: Profile; locations: Lo
     ? allTransferProducts.flatMap((product) => {
       const stock = sourceStocks.find((item) => item.product_id === product.id)
       const quantity = Number(stock?.quantity ?? 0)
-      return quantity > 0 ? [{ ...product, name: `${product.name} (Stok: ${quantity} ${product.unit ?? 'unit'})` }] : []
+      return quantity > 0 ? [{ ...product, detail: `Stok ${quantity} ${product.unit ?? 'unit'}` }] : []
     })
     : []
 
@@ -1532,11 +1535,12 @@ function TransfersView({ profile, locations }: { profile: Profile; locations: Lo
   const loadTransfers = useCallback(async () => {
     if (!client) return
     setLoading(true)
-    const [transferResult, productResult, itemResult] = await Promise.all([
+    const [transferResult, productResult] = await Promise.all([
       client.from('stock_transfers').select('id, source_location_id, destination_location_id, status, notes, created_at, requested_by').order('created_at', { ascending: false }).limit(50),
       client.from('products').select('id, sku, name, unit, variant, active, category_id').eq('active', true).order('name'),
-      client.from('stock_transfer_items').select('id, transfer_id, product_id, shipped_quantity, received_quantity, discrepancy_reason'),
     ])
+    // Only the lines of the transfers on screen: asking for the whole table stops at the API row limit.
+    const itemResult = await client.from('stock_transfer_items').select('id, transfer_id, product_id, shipped_quantity, received_quantity, discrepancy_reason').in('transfer_id', (transferResult.data ?? []).map((transfer) => transfer.id))
     if (transferResult.error || productResult.error || itemResult.error) setError('Data transfer tidak dapat dimuat. Periksa koneksi internet lalu coba lagi.')
     else {
       const nextItems = (itemResult.data ?? []) as TransferItemRecord[]
@@ -1694,7 +1698,7 @@ function TransfersView({ profile, locations }: { profile: Profile; locations: Lo
   }
   async function updateDraftTransfer(transfer: TransferRecord) {
     if (!client || transfer.status !== 'DRAFT') return
-    const productIdValue = draftEditor.productId || transferItems.find((item) => item.transfer_id === transfer.id)?.product_id
+    const productIdValue = draftEditor.productId
     const quantityValue = Number(draftEditor.quantity)
     if (!productIdValue || !Number.isInteger(quantityValue) || quantityValue <= 0) {
       setDraftError('Pilih produk dan jumlah transfer yang valid sebelum menyimpan draf.')
@@ -1830,14 +1834,14 @@ function TransfersView({ profile, locations }: { profile: Profile; locations: Lo
     </div>
     {createOpen && <FormDialog titleId="create-transfer-title" title="Buat transfer" subtitle="Stok baru berpindah setelah barang dikirim. Lokasi tujuan menyetujui draf ini lebih dulu." busy={saving} onClose={() => setCreateOpen(false)} onSubmit={(event) => void createTransfer(event)}>
       <div className="field-pair"><label>Dari<select value={source} onChange={(event) => chooseSource(event.target.value)} disabled={!canChooseSource}>{allowedSources.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}</select></label><label>Ke<select value={destination} onChange={(event) => setDestination(event.target.value)}>{locations.filter((location) => location.id !== source).map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}</select></label></div>
-      <label>Produk<select value={productId} onChange={(event) => setProductId(event.target.value)} required><option value="">{sourceStocksLocationId !== source ? 'Memuat stok lokasi asal...' : products.length ? 'Pilih produk' : 'Tidak ada produk dengan stok di lokasi asal'}</option>{products.map((product) => <option key={product.id} value={product.id}>{product.sku} - {product.name}</option>)}</select></label>
+      <ProductPicker products={products} value={productId} onChange={setProductId} emptyText={sourceStocksLocationId !== source ? 'Memuat stok lokasi asal...' : 'Tidak ada produk dengan stok di lokasi asal.'} />
       <label>Jumlah<input type="number" inputMode="numeric" min="1" value={quantity} onChange={(event) => setQuantity(event.target.value)} required /></label>
       <label><span>Catatan <small>(opsional)</small></span><input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Contoh: stok untuk promo akhir pekan" /></label>
       {createError && <p className="form-error" role="alert">{createError}</p>}
       <div className="dialog-actions"><button type="button" className="button" onClick={() => setCreateOpen(false)} disabled={saving}>Batal</button><button type="submit" className="button button-primary" disabled={saving}>{saving ? 'Menyimpan...' : 'Buat draf transfer'}</button></div>
     </FormDialog>}
     {editingTransfer && <FormDialog titleId="edit-transfer-title" title="Ubah draf transfer" subtitle={`${locationName(editingTransfer.source_location_id)} ke ${locationName(editingTransfer.destination_location_id)}`} busy={saving} onClose={() => setEditingTransferId(null)} onSubmit={(event) => { event.preventDefault(); void updateDraftTransfer(editingTransfer) }}>
-      <label>Produk<select value={draftEditor.productId} onChange={(event) => setDraftEditor((current) => ({ ...current, productId: event.target.value }))}>{allTransferProducts.map((product) => <option key={product.id} value={product.id}>{product.sku} - {product.name}</option>)}</select></label>
+      <ProductPicker products={allTransferProducts} value={draftEditor.productId} onChange={(nextProductId) => setDraftEditor((current) => ({ ...current, productId: nextProductId }))} emptyText="Belum ada produk aktif." />
       <label>Jumlah<input type="number" inputMode="numeric" min="1" value={draftEditor.quantity} onChange={(event) => setDraftEditor((current) => ({ ...current, quantity: event.target.value }))} autoFocus /></label>
       <label><span>Catatan <small>(opsional)</small></span><input value={draftEditor.note} onChange={(event) => setDraftEditor((current) => ({ ...current, note: event.target.value }))} /></label>
       {draftError && <p className="form-error" role="alert">{draftError}</p>}

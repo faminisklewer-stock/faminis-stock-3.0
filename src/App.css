@@ -814,3 +814,24 @@ th.numeric, td.numeric { text-align: right; white-space: nowrap; }
   .report-cards > .metric-highlight { grid-column: 1 / -1; }
   .report-cards > .metric:not(.metric-highlight) strong { font-size: 18px; overflow-wrap: anywhere; }
 }
+
+/* Searchable product field in the transfer dialogs */
+.product-picker-field { display: grid; gap: 6px; min-width: 0; }
+.product-picker-label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.product-picker-search { position: relative; }
+.product-picker-search svg { position: absolute; top: 50%; left: 12px; transform: translateY(-50%); color: var(--ink-3); pointer-events: none; }
+.product-picker-search input { width: 100%; padding-left: 38px !important; }
+.product-picker-list { max-height: 232px; margin: 0; padding: 4px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: var(--radius-control); list-style: none; }
+.product-picker-list:empty { display: none; }
+.product-picker-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+.product-picker-list li:hover { background: var(--surface-muted); }
+.product-picker-list li.is-highlighted { background: var(--brand-soft); }
+.product-picker-list li span, .product-picker-chosen > div { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.product-picker-list strong, .product-picker-chosen strong { font-size: 14px; font-weight: 600; }
+.product-picker-list small, .product-picker-chosen small { color: var(--ink-2); font-size: 12px; }
+.product-picker-list em { flex: none; color: var(--ink-2); font-size: 12px; font-style: normal; font-weight: 600; }
+.product-picker-chosen { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--surface-muted); }
+.product-picker-chosen .text-button { flex: none; min-height: 44px; }
+.product-picker-empty { color: var(--ink-2); font-size: 13px; }
+.form-dialog > .panel-heading { flex-flow: row nowrap; align-items: flex-start; }
+.form-dialog > .panel-heading > .icon-button { flex: none; }

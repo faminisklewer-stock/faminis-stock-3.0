@@ -105,7 +105,7 @@ function guideFor(menu: string, role: Role, marketplaces: boolean): Guide | null
       return {
         summary: 'Memindahkan stok antarlokasi, misalnya dari gudang ke toko.',
         steps: [
-          'Pilih "Buat transfer". Isi lokasi asal, lokasi tujuan, produk, dan jumlah. Terbentuk draf transfer.',
+          'Pilih "Buat transfer". Isi lokasi asal dan tujuan, cari produk dengan mengetik nama atau SKU, lalu isi jumlah. Terbentuk draf transfer.',
           'Lokasi tujuan membuka tab Transfer masuk lalu menekan "Setujui". Sebelum disetujui, draf masih bisa diubah atau dihapus.',
           'Lokasi asal membuka tab Transfer keluar lalu menekan "Kirim barang". Stok lokasi asal berkurang saat ini.',
           'Setelah barang sampai, lokasi tujuan menekan "Terima barang". Stok lokasi tujuan bertambah.',
