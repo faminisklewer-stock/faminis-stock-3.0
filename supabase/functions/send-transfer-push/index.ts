@@ -26,6 +26,8 @@ const statusTitles: Record<string, string> = {
   SHIPPED: 'Transfer sedang dikirim',
   RECEIVED: 'Transfer sudah diterima',
   COMPLETED: 'Transfer selesai',
+  REJECTED: 'Permintaan ditolak',
+  CANCELLED: 'Permintaan dibatalkan',
 }
 
 const statusMessages: Record<string, string> = {
@@ -35,6 +37,8 @@ const statusMessages: Record<string, string> = {
   SHIPPED: 'Transfer sedang dikirim ke lokasi tujuan.',
   RECEIVED: 'Transfer sudah diterima dan menunggu finalisasi.',
   COMPLETED: 'Transfer sudah selesai.',
+  REJECTED: 'Permintaan barang ditolak. Alasannya ada di menu Transfer.',
+  CANCELLED: 'Permintaan barang dibatalkan oleh peminta.',
 }
 
 Deno.serve(async (request) => {

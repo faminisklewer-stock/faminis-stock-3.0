@@ -103,7 +103,7 @@ function guideFor(menu: string, role: Role, marketplaces: boolean): Guide | null
       }
     case 'Transfer':
       return {
-        summary: 'Memindahkan stok antarlokasi, misalnya dari gudang ke toko.',
+        summary: 'Mengirim atau meminta stok antarlokasi, misalnya dari gudang ke toko.',
         steps: [
           'Pilih "Buat transfer". Isi lokasi asal dan tujuan, cari produk dengan mengetik nama atau SKU, lalu isi jumlah. Terbentuk draf transfer.',
           'Lokasi tujuan membuka tab Transfer masuk lalu menekan "Setujui". Sebelum disetujui, draf masih bisa diubah atau dihapus.',
@@ -112,6 +112,8 @@ function guideFor(menu: string, role: Role, marketplaces: boolean): Guide | null
           'Lokasi tujuan menekan "Selesaikan" untuk menutup transfer.',
         ],
         notes: [
+          'Butuh barang dari lokasi lain? Pilih "Minta barang", tentukan lokasi asal, lalu cari satu atau beberapa produk. Permintaan bisa dibatalkan selama belum dijawab.',
+          'Menerima permintaan? Buka tab Transfer keluar lalu "Tinjau permintaan". Jumlahnya boleh dikurangi. Bila menolak, isi alasannya. Setelah disetujui, tekan "Kirim barang" seperti biasa.',
           'Hanya produk yang punya stok di lokasi asal yang bisa dipilih, dan jumlahnya tidak boleh melebihi stok itu.',
           'Gunakan pilihan Periode untuk melihat transfer hari ini, minggu ini, bulan ini, atau tanggal tertentu.',
         ],

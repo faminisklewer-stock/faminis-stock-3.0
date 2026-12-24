@@ -5,6 +5,7 @@ import { Search } from 'lucide-react'
 export type ProductChoice = { id: string; sku: string; name: string; detail?: string }
 
 type ProductPickerProps = {
+  label?: string
   products: ProductChoice[]
   value: string
   onChange: (productId: string) => void
@@ -12,7 +13,7 @@ type ProductPickerProps = {
 }
 
 // Type to filter, then click or press Enter. Every typed word must appear in the SKU or the name.
-export function ProductPicker({ products, value, onChange, emptyText }: ProductPickerProps) {
+export function ProductPicker({ label = 'Produk', products, value, onChange, emptyText }: ProductPickerProps) {
   const id = useId()
   const [query, setQuery] = useState('')
   const [highlighted, setHighlighted] = useState(0)
@@ -57,7 +58,7 @@ export function ProductPicker({ products, value, onChange, emptyText }: ProductP
   }
 
   if (selected) return <div className="product-picker-field" role="group" aria-labelledby={`${id}-label`}>
-    <span id={`${id}-label`} className="product-picker-label">Produk</span>
+    <span id={`${id}-label`} className="product-picker-label">{label}</span>
     <div className="product-picker-chosen">
       <div><strong>{selected.name}</strong><small>{selected.sku}{selected.detail ? ` · ${selected.detail}` : ''}</small></div>
       <button ref={changeRef} type="button" className="text-button" onClick={() => choose('')}>Ganti produk</button>
@@ -65,7 +66,7 @@ export function ProductPicker({ products, value, onChange, emptyText }: ProductP
   </div>
 
   return <div className="product-picker-field">
-    <label className="product-picker-label" htmlFor={`${id}-input`}>Produk</label>
+    <label className="product-picker-label" htmlFor={`${id}-input`}>{label}</label>
     <div className="product-picker-search">
       <Search size={17} aria-hidden="true" />
       <input ref={inputRef} id={`${id}-input`} role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={matches.length ? `${id}-${matches[current].id}` : undefined} autoComplete="off" enterKeyHint="search" value={query} onChange={(event) => { setQuery(event.target.value); setHighlighted(0) }} onKeyDown={handleKeyDown} placeholder="Ketik nama atau SKU" />

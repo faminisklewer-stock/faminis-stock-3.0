@@ -62,6 +62,8 @@ import type { PurchaseLine } from './lib/purchases'
 import type { MarketplaceRecord } from './lib/marketplaces'
 import { FormDialog } from './components/Dialog'
 import { ProductPicker } from './components/ProductPicker'
+import { AnswerRequestDialog, RequestTransferDialog } from './components/TransferRequest'
+import { requestErrorText } from './lib/transferRequests'
 import { downloadReportCsv, downloadReportPdf, reportFileStem } from './lib/reportExport'
 import type { ReportDocument, ReportSection, ReportStat as ReportStatData } from './lib/reportExport'
 import { MasterAdjustmentsView, MasterAuditLogsView, MasterCategoriesView, MasterLocationsView, MasterOpeningStocksView } from './components/MasterAdminViews'
@@ -638,6 +640,8 @@ function Dashboard({ profile, onLogout }: { profile: Profile; onLogout: () => vo
           SHIPPED: 'Transfer sedang dikirim ke lokasi tujuan.',
           RECEIVED: 'Transfer sudah diterima dan menunggu finalisasi.',
           COMPLETED: 'Transfer sudah selesai.',
+          REJECTED: 'Permintaan barang ditolak. Alasannya ada di menu Transfer.',
+          CANCELLED: 'Permintaan barang dibatalkan oleh peminta.',
         }
         const statusTitles: Record<string, string> = {
           DRAFT: 'Transfer baru',
@@ -646,6 +650,8 @@ function Dashboard({ profile, onLogout }: { profile: Profile; onLogout: () => vo
           SHIPPED: 'Transfer sedang dikirim',
           RECEIVED: 'Transfer sudah diterima',
           COMPLETED: 'Transfer selesai',
+          REJECTED: 'Permintaan ditolak',
+          CANCELLED: 'Permintaan dibatalkan',
         }
         const title = statusTitles[transfer.status] ?? 'Pembaruan transfer'
         const message = statusMessages[transfer.status] ?? 'Ada perubahan pada transfer yang terkait dengan lokasi Anda.'
@@ -1511,6 +1517,8 @@ function TransfersView({ profile, locations }: { profile: Profile; locations: Lo
   const [draftError, setDraftError] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
   const [createError, setCreateError] = useState('')
+  const [requestOpen, setRequestOpen] = useState(false)
+  const [answeringId, setAnsweringId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -1535,17 +1543,21 @@ function TransfersView({ profile, locations }: { profile: Profile; locations: Lo
   const loadTransfers = useCallback(async () => {
     if (!client) return
     setLoading(true)
-    const [transferResult, productResult] = await Promise.all([
-      client.from('stock_transfers').select('id, source_location_id, destination_location_id, status, notes, created_at, requested_by').order('created_at', { ascending: false }).limit(50),
+    const transferColumns = 'id, source_location_id, destination_location_id, status, notes, created_at, requested_by, is_request, response_note'
+    const [recentResult, waitingResult, productResult] = await Promise.all([
+      client.from('stock_transfers').select(transferColumns).order('created_at', { ascending: false }).limit(50),
+      // Unanswered requests stay on screen however many newer transfers there are.
+      client.from('stock_transfers').select(transferColumns).eq('status', 'REQUESTED').order('created_at', { ascending: false }),
       client.from('products').select('id, sku, name, unit, variant, active, category_id').eq('active', true).order('name'),
     ])
+    const loadedTransfers = Array.from(new Map([...(recentResult.data ?? []), ...(waitingResult.data ?? [])].map((transfer) => [transfer.id, transfer as TransferRecord])).values())
     // Only the lines of the transfers on screen: asking for the whole table stops at the API row limit.
-    const itemResult = await client.from('stock_transfer_items').select('id, transfer_id, product_id, shipped_quantity, received_quantity, discrepancy_reason').in('transfer_id', (transferResult.data ?? []).map((transfer) => transfer.id))
-    if (transferResult.error || productResult.error || itemResult.error) setError('Data transfer tidak dapat dimuat. Periksa koneksi internet lalu coba lagi.')
+    const itemResult = await client.from('stock_transfer_items').select('id, transfer_id, product_id, shipped_quantity, received_quantity, discrepancy_reason, requested_quantity').in('transfer_id', loadedTransfers.map((transfer) => transfer.id))
+    if (recentResult.error || waitingResult.error || productResult.error || itemResult.error) setError('Data transfer tidak dapat dimuat. Periksa koneksi internet lalu coba lagi.')
     else {
       const nextItems = (itemResult.data ?? []) as TransferItemRecord[]
       const loadedProducts = (productResult.data ?? []) as ProductRecord[]
-      setTransfers((transferResult.data ?? []) as TransferRecord[])
+      setTransfers(loadedTransfers)
       setAllTransferProducts(loadedProducts)
       setTransferItems(nextItems)
       setReceiptDrafts((current) => {
@@ -1686,6 +1698,7 @@ function TransfersView({ profile, locations }: { profile: Profile; locations: Lo
   const actionFor = (transfer: TransferRecord, tab = transferTab) => {
     const canActAsSource = !isLocationUser || transfer.source_location_id === profile.location_id
     const canActAsDestination = !isLocationUser || transfer.destination_location_id === profile.location_id
+    if (transfer.is_request && transfer.status === 'REQUESTED') return tab === 'outgoing' && canActAsSource ? 'ANSWER' : null
     if (tab === 'outgoing') {
       if (transfer.status === 'APPROVED' && canActAsSource) return 'SHIPPED'
       return null
@@ -1696,6 +1709,19 @@ function TransfersView({ profile, locations }: { profile: Profile; locations: Lo
     if (transfer.status === 'RECEIVED' && canActAsDestination) return 'COMPLETED'
     return null
   }
+  async function cancelRequest(transfer: TransferRecord) {
+    if (!client) return
+    if (!window.confirm(`Batalkan permintaan ke ${locationName(transfer.source_location_id)}?`)) return
+    setSaving(true); setError(''); setMessage('')
+    const { error: cancelError } = await client.rpc('cancel_transfer_request', { p_transfer_id: transfer.id })
+    setSaving(false)
+    if (cancelError) { setError(requestErrorText(cancelError.message)); void loadTransfers(); return }
+    void sendTransferPush(transfer.id, 'CANCELLED')
+    setMessage('Permintaan dibatalkan.')
+    void loadTransfers()
+    window.dispatchEvent(new Event(DATA_CHANGED_EVENT))
+  }
+
   async function updateDraftTransfer(transfer: TransferRecord) {
     if (!client || transfer.status !== 'DRAFT') return
     const productIdValue = draftEditor.productId
@@ -1760,6 +1786,9 @@ function TransfersView({ profile, locations }: { profile: Profile; locations: Lo
   const renderTransferActions = (transfer: TransferRecord) => {
     const nextAction = actionFor(transfer)
     const draftManageable = transferTab === 'incoming' && canManageDraft(transfer)
+    if (['COMPLETED', 'REJECTED', 'CANCELLED'].includes(transfer.status)) return <span className="muted-text">Tidak ada tindakan</span>
+    if (nextAction === 'ANSWER') return <div className="row-actions"><button className="button button-primary button-compact" type="button" disabled={saving} onClick={() => { setError(''); setMessage(''); setAnsweringId(transfer.id) }}>Tinjau permintaan</button></div>
+    if (transferTab === 'incoming' && transfer.is_request && transfer.status === 'REQUESTED' && (!isLocationUser || transfer.destination_location_id === profile.location_id)) return <div className="row-actions"><button className="text-button danger" type="button" disabled={saving} onClick={() => void cancelRequest(transfer)}>Batalkan permintaan</button></div>
     if (!nextAction && !draftManageable) return <span className="muted-text">Menunggu lokasi lain</span>
     return <div className="row-actions">
       {nextAction && <button className="button button-primary button-compact" type="button" disabled={saving} onClick={() => void (nextAction === 'RECEIVED' ? receiveTransfer(transfer) : transition(transfer, nextAction))}>{transferActionLabels[nextAction] ?? transferStatusLabel(nextAction)}</button>}
@@ -1798,7 +1827,7 @@ function TransfersView({ profile, locations }: { profile: Profile; locations: Lo
         const canReceiveIncoming = isIncoming
         return transferTab === 'incoming' ? canReceiveIncoming : isOutgoing
       })
-    : transfers).filter((transfer) => isInSelectedPeriod(transfer.created_at))
+    : transfers).filter((transfer) => (transfer.is_request && transfer.status === 'REQUESTED') || isInSelectedPeriod(transfer.created_at))
 
   const incomingTransferCount = transfers.filter((transfer) => Boolean(actionFor(transfer, 'incoming'))).length
   const outgoingTransferCount = transfers.filter((transfer) => Boolean(actionFor(transfer, 'outgoing'))).length
@@ -1812,21 +1841,22 @@ function TransfersView({ profile, locations }: { profile: Profile; locations: Lo
   }
 
   const transferSnapshot = {
-    draft: transfers.filter((transfer) => transfer.status === 'DRAFT').length,
-    active: transfers.filter((transfer) => ['REQUESTED', 'APPROVED', 'SHIPPED', 'RECEIVED'].includes(transfer.status)).length,
+    draft: transfers.filter((transfer) => ['DRAFT', 'REQUESTED'].includes(transfer.status)).length,
+    active: transfers.filter((transfer) => ['APPROVED', 'SHIPPED', 'RECEIVED'].includes(transfer.status)).length,
     received: transfers.filter((transfer) => transfer.status === 'COMPLETED').length,
   }
 
+  const answeringTransfer = answeringId ? transfers.find((transfer) => transfer.id === answeringId) ?? null : null
   const editingTransfer = editingTransferId ? transfers.find((transfer) => transfer.id === editingTransferId) ?? null : null
   return <section className="module-page">
-    <div className="module-heading"><div><h1>Transfer</h1><p className="subtitle">Kirim stok antarlokasi dan pantau sampai barang diterima.</p></div><button className="button button-primary" type="button" onClick={openCreateTransfer} disabled={locations.length < 2} title={locations.length < 2 ? 'Transfer butuh minimal dua lokasi.' : undefined}><Plus size={16} /> Buat transfer</button></div>
-    <div className="transfer-summary" aria-label="Ringkasan transfer"><div className="transfer-summary-card"><span>Draf</span><strong>{transferSnapshot.draft}</strong><small>Menunggu persetujuan tujuan</small></div><div className="transfer-summary-card"><span>Dalam proses</span><strong>{transferSnapshot.active}</strong><small>Disetujui, dikirim, atau diterima</small></div><div className="transfer-summary-card"><span>Selesai</span><strong>{transferSnapshot.received}</strong><small>Stok sudah berpindah</small></div></div>
+    <div className="module-heading"><div><h1>Transfer</h1><p className="subtitle">Kirim atau minta stok antarlokasi, lalu pantau sampai barang diterima.</p></div><div className="heading-actions"><button className="button" type="button" onClick={() => { setError(''); setMessage(''); setRequestOpen(true) }} disabled={locations.length < 2}>Minta barang</button><button className="button button-primary" type="button" onClick={openCreateTransfer} disabled={locations.length < 2} title={locations.length < 2 ? 'Transfer butuh minimal dua lokasi.' : undefined}><Plus size={16} /> Buat transfer</button></div></div>
+    <div className="transfer-summary" aria-label="Ringkasan transfer"><div className="transfer-summary-card"><span>Menunggu persetujuan</span><strong>{transferSnapshot.draft}</strong><small>Draf dan permintaan barang</small></div><div className="transfer-summary-card"><span>Dalam proses</span><strong>{transferSnapshot.active}</strong><small>Disetujui, dikirim, atau diterima</small></div><div className="transfer-summary-card"><span>Selesai</span><strong>{transferSnapshot.received}</strong><small>Stok sudah berpindah</small></div></div>
     {isOperationalUser && <div className="report-mode-tabs"><button type="button" className={`report-mode-tab ${transferTab === 'incoming' ? 'active' : ''}`} onClick={() => setTransferTab('incoming')}>Transfer masuk<em className="transfer-tab-count">{incomingTransferCount}</em></button><button type="button" className={`report-mode-tab ${transferTab === 'outgoing' ? 'active' : ''}`} onClick={() => setTransferTab('outgoing')}>Transfer keluar<em className="transfer-tab-count">{outgoingTransferCount}</em></button></div>}
     {error && <div className="data-error" role="alert">{error}</div>}{message && <div className="form-success operation-message" role="status">{message}</div>}
     <div className="panel table-panel transfer-list-panel"><div className="panel-heading"><div><h2>Daftar transfer</h2><p>{loading ? 'Memuat...' : `${visibleTransfers.length} transfer pada periode ini`}</p></div><div className="transfer-period-filter"><label><span>Periode</span><select value={transferPeriod} onChange={(event) => setTransferPeriod(event.target.value as typeof transferPeriod)}><option value="daily">Harian</option><option value="weekly">Mingguan</option><option value="monthly">Bulanan</option><option value="custom">Custom tanggal</option></select></label>{transferPeriod === 'custom' && <div className="transfer-custom-dates"><label><span>Dari</span><input type="date" value={transferCustomFrom} onChange={(event) => setTransferCustomFrom(event.target.value)} /></label><label><span>Sampai</span><input type="date" value={transferCustomTo} onChange={(event) => setTransferCustomTo(event.target.value)} /></label></div>}</div></div>
       {loading ? <div className="empty-state" role="status">Memuat transfer...</div> : <div className="table-wrap"><table className="transfer-list-table"><thead><tr><th>Rute</th><th>Produk dan jumlah</th><th>Status</th><th>Tanggal</th><th className="actions-col">Aksi</th></tr></thead><tbody>{visibleTransfers.map((transfer) => { const items = transferItems.filter((item) => item.transfer_id === transfer.id); return <tr key={transfer.id}>
-        <td data-label="Rute"><strong>{locationName(transfer.source_location_id)} ke {locationName(transfer.destination_location_id)}</strong><small className="table-subline">{transfer.notes ?? 'Tanpa catatan'}</small></td>
-        <td data-label="Produk">{!items.length ? '-' : <div className="transfer-items">{items.map((item) => { const product = allTransferProducts.find((candidate) => candidate.id === item.product_id); return <span key={item.id}><strong>{product?.name ?? 'Produk'}</strong> <span className="table-subline-inline">{item.shipped_quantity} {product?.unit ?? 'unit'}</span></span> })}</div>}</td>
+        <td data-label="Rute"><strong>{locationName(transfer.source_location_id)} ke {locationName(transfer.destination_location_id)}</strong><small className="table-subline">{transfer.is_request ? `Permintaan ${locationName(transfer.destination_location_id)}${transfer.notes ? `: ${transfer.notes}` : ''}` : transfer.notes ?? 'Tanpa catatan'}</small>{transfer.response_note && <small className="table-subline">Jawaban {locationName(transfer.source_location_id)}: {transfer.response_note}</small>}</td>
+        <td data-label="Produk">{!items.length ? '-' : <div className="transfer-items">{items.map((item) => { const product = allTransferProducts.find((candidate) => candidate.id === item.product_id); return <span key={item.id}><strong>{product?.name ?? 'Produk'}</strong> <span className="table-subline-inline">{item.shipped_quantity} {product?.unit ?? 'unit'}{item.requested_quantity && item.requested_quantity !== item.shipped_quantity ? ` (diminta ${item.requested_quantity})` : ''}</span></span> })}</div>}</td>
         <td data-label="Status"><span className={transferStatusClass(transfer.status)}>{transferStatusLabel(transfer.status)}</span></td>
         <td data-label="Tanggal">{new Date(transfer.created_at).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
         <td className="actions-col">{renderTransferActions(transfer)}</td>
@@ -1840,6 +1870,8 @@ function TransfersView({ profile, locations }: { profile: Profile; locations: Lo
       {createError && <p className="form-error" role="alert">{createError}</p>}
       <div className="dialog-actions"><button type="button" className="button" onClick={() => setCreateOpen(false)} disabled={saving}>Batal</button><button type="submit" className="button button-primary" disabled={saving}>{saving ? 'Menyimpan...' : 'Buat draf transfer'}</button></div>
     </FormDialog>}
+    {requestOpen && <RequestTransferDialog locations={locations} products={allTransferProducts} ownLocationId={isLocationUser ? profile.location_id : null} onClose={() => setRequestOpen(false)} onSent={(transferId, sourceName) => { setRequestOpen(false); void sendTransferPush(transferId, 'REQUESTED'); setTransferTab('incoming'); setMessage(`Permintaan terkirim ke ${sourceName}. Tunggu persetujuannya di tab Transfer masuk.`); void loadTransfers(); window.dispatchEvent(new Event(DATA_CHANGED_EVENT)) }} />}
+    {answeringTransfer && <AnswerRequestDialog key={answeringTransfer.id} transfer={answeringTransfer} items={transferItems.filter((item) => item.transfer_id === answeringTransfer.id)} products={allTransferProducts} locationName={locationName} onClose={() => { setAnsweringId(null); void loadTransfers() }} onAnswered={(approved) => { setAnsweringId(null); void sendTransferPush(answeringTransfer.id, approved ? 'APPROVED' : 'REJECTED'); setMessage(approved ? 'Permintaan disetujui. Tekan "Kirim barang" setelah barang siap.' : 'Permintaan ditolak. Peminta bisa membaca alasannya.'); void loadTransfers(); window.dispatchEvent(new Event(DATA_CHANGED_EVENT)) }} />}
     {editingTransfer && <FormDialog titleId="edit-transfer-title" title="Ubah draf transfer" subtitle={`${locationName(editingTransfer.source_location_id)} ke ${locationName(editingTransfer.destination_location_id)}`} busy={saving} onClose={() => setEditingTransferId(null)} onSubmit={(event) => { event.preventDefault(); void updateDraftTransfer(editingTransfer) }}>
       <ProductPicker products={allTransferProducts} value={draftEditor.productId} onChange={(nextProductId) => setDraftEditor((current) => ({ ...current, productId: nextProductId }))} emptyText="Belum ada produk aktif." />
       <label>Jumlah<input type="number" inputMode="numeric" min="1" value={draftEditor.quantity} onChange={(event) => setDraftEditor((current) => ({ ...current, quantity: event.target.value }))} autoFocus /></label>
